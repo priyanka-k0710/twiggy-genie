@@ -1,0 +1,9 @@
+.git
+.env
+runtime
+**/__pycache__
+**/node_modules
+web/dist
+.venv
+.pytest_cache
+*.sqlite3*
