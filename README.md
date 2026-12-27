@@ -2,9 +2,11 @@
 
 A simulated food-ordering assistant built for India AI Open, Round 2. Genie turns a natural-language request into a safe cart using the same authenticated **Model Context Protocol (MCP)** tools available to external AI assistants. It previews the order, waits for explicit confirmation, and shows a simulated delivery timeline. No payments are taken and no real food is ordered.
 
+**Live demo:** [https://twiggy-genie-priyanka.onrender.com/](https://twiggy-genie-priyanka.onrender.com/) · [REST docs](https://twiggy-genie-priyanka.onrender.com/docs) · MCP endpoint: `https://twiggy-genie-priyanka.onrender.com/mcp`.
+
 ## Quick demo
 
-1. Open the web application (local address: http://localhost:8000).
+1. Open the [live web application](https://twiggy-genie-priyanka.onrender.com/) (local address: http://localhost:8000).
 2. Choose **Quick demo**, the Bengaluru vegetarian profile, peanut allergy, ₹300 budget, then **Start safe demo**.
 3. Click **Spicy & affordable**. Expand **MCP tools** to see the actual tool calls. Read the dish, price and ETA.
 4. Click **Yes, confirm** only if you want to simulate an order. The cart clears and the order status updates via server-sent events.
@@ -95,6 +97,8 @@ For hosted review replace localhost with the live URL. The actual SDK client smo
 | Bonus | Browser speech input/output where supported; no guarantee across browsers. Limited English/Hinglish keyword support. No shared group ordering or weather feature. |
 
 ## Tests and evaluation
+
+**Verified hosted run (27 Dec 2026):** 34/40 (85%) task success, zero constraint violations, 3.67 average tool calls, 2,073.3 ms average latency, $0 model cost in rules-only mode. [Live evaluation details](live_eval_results.json). The public HTTPS demo was also verified using the official MCP SDK client and browser: all eight required tools, rejection of invalid confirmation, profile isolation logic, multi-turn edits, double confirmation above ₹2,000, order placement/tracking, and cancellation. Local and hosted metrics are distinct; no live Gemini results are claimed.
 
 ```bash
 python -m unittest discover -s tests -v
