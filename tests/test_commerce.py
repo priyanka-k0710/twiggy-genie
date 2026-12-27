@@ -55,6 +55,13 @@ class CommerceTests(unittest.TestCase):
         with self.assertRaises(DomainError):
             self.store.place(self.uid, PlaceOrder(confirmation_id=preview["confirmation_id"]))
 
+    def test_explicit_preview_invalidation(self):
+        self.add()
+        preview=self.store.preview(self.uid)
+        self.store.invalidate_preview(self.uid)
+        with self.assertRaises(DomainError):
+            self.store.place(self.uid,PlaceOrder(confirmation_id=preview["confirmation_id"]))
+
     def test_expired_preview(self):
         self.add()
         preview = self.store.preview(self.uid)

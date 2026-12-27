@@ -25,7 +25,7 @@ class Profile(BaseModel):
     @field_validator("allergens")
     @classmethod
     def valid_allergens(cls, values):
-        normalized = sorted(set(map(normalize_allergen, values)))
+        normalized = sorted(set(map(normalize_allergen, values)) | ({"peanut"} if any(v.strip().casefold()=="nuts" for v in values) else set()))
         if any(a not in ALLERGENS for a in normalized):
             raise ValueError("Unknown allergen; the dataset cannot verify its safety")
         return normalized
@@ -55,6 +55,7 @@ class SearchFilters(BaseModel):
     min_spice: int | None = Field(default=None, ge=1, le=5)
     max_spice: int | None = Field(default=None, ge=1, le=5)
     diet: Diet | None = None
+    veg_type: Literal["veg", "egg", "nonveg"] | None = None
     allergens: list[str] = Field(default_factory=list, max_length=20)
     restaurant_id: str | None = Field(default=None, max_length=12)
     limit: int = Field(default=10, ge=1, le=30)

@@ -13,6 +13,22 @@ A simulated food-ordering assistant built for India AI Open, Round 2. Genie turn
 
 For a multi-turn demonstration, create a fresh profile with budget ₹1,000, ask for spicy food under ₹600, then say “make it two.” Genie re-previews the edited cart. Say “no” to leave the cart without ordering.
 
+## Submission upgrade (27 Dec evening)
+
+- **Interactive discovery:** choose from real catalogue cards showing quantity, price, ETA, rating, spice, diet and listed allergens. A missing exact dish/restaurant now offers safe alternatives, never silently substitutes or orders one.
+- **Safer multi-turn guardrails:** compound allergy exclusions, unknown allergens blocked, explicit diet/budget/ETA carried across follow-ups, and any new food request retires a previous pending confirmation. A separate choice is required before previewing an alternative.
+- **Better demo:** optional delivery coordinates in profile, quick clear/repeat/cancel actions, common Hinglish prompts and time-of-day recommendations using India time. Example: “Mujhe teekha shakahari kuch 300 se kam, bina moongfali.”
+- **Provider integration:** optional Gemini function calling, visible provider trace, hourly/daily usage cap, no key in code, fail-safe rules fallback. The model interprets intent; only authenticated MCP tools and server-side confirmation state mutate the cart/order.
+- 16 unit tests (including a mocked provider response that attempts to weaken hard constraints), plus actual MCP, adversarial chat, responsive browser and recovery tests. The mock test is not evidence of a live Gemini call.
+
+### Honest evaluation comparison
+
+The original **strict first-turn** score remains 34/40 (85%) with **zero constraint violations** in the verified local upgrade run. It does not award exact-match credit for substitute items. Five of the six previously unsuccessful tasks can now recover a safe cart preview when a user explicitly chooses an alternative; one still has no safe option under the requested budget. This separate follow-up metric does not alter the exact-match score.
+
+- [Upgrade local 40-intent results](v2_local_eval_results.json)
+- [Consent-based alternative recovery results](recovery_results.json)
+- [Initial hosted baseline results](live_eval_results.json)
+
 ## Stack
 
 React + Vite + CSS, FastAPI, official Python MCP SDK (Streamable HTTP), SQLite, Python rules and optional Gemini function calling. The catalogue uses all original 120 restaurant and 3,000 dish IDs from the official competition dataset. The large dish JSON is gzip-compressed in Git with its original contents intact. See [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -53,7 +69,7 @@ Response includes `token`, with a different user and isolated cart each call. Su
 
 - Endpoint: `/mcp`, Streamable HTTP, authenticated.
 - Eight typed tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
-- `search_restaurants`: filters include query, cuisine, city, max_price, min_rating, max_eta, min_spice, max_spice, diet, allergens, restaurant_id, limit. Returned restaurants contain matching safe dishes.
+- `search_restaurants`: filters include query, cuisine, city, max_price, min_rating, max_eta, min_spice, max_spice, diet, veg_type, allergens, restaurant_id, limit. Returned restaurants contain matching safe dishes.
 - `add_to_cart`: dish_id, quantity (1 by default), operation (`add`, `set`, `remove`), optional max_total (strict hard budget).
 - Preview returns a randomly generated single-use confirmation ID that expires after five minutes. It is bound to a user, current cart and profile fingerprint; changing any invalidates it. Orders above ₹2,000 or the default profile budget require explicit additional confirmation flags when placed. External MCP clients must only set those flags after asking the human. Genie enforces a separate second yes in its own chat.
 - The tool catalogue shows JSON input and output schemas; turn traces are real MCP call results, not fabricated.
@@ -94,18 +110,20 @@ For hosted review replace localhost with the live URL. The actual SDK client smo
 | G1 | SSE chat text and readable real tool traces (text streaming is app-generated, not provider token streaming). |
 | G2 | Repeat your last Genie order (“my usual” / “order again”) after current safety checks and fresh preview. Current context and last order ID retained; not a predictive recommendation engine. |
 | G3 | SSE order status events into chat. |
-| Bonus | Browser speech input/output where supported; no guarantee across browsers. Limited English/Hinglish keyword support. No shared group ordering or weather feature. |
+| Bonus | Browser speech input/output where supported; no guarantee across browsers. Common Hinglish constraint phrases and time-of-day suggestions are supported. No shared group ordering or weather feature. |
 
 ## Tests and evaluation
 
-**Verified hosted run (27 Dec 2026):** 34/40 (85%) task success, zero constraint violations, 3.67 average tool calls, 2,073.3 ms average latency, $0 model cost in rules-only mode. [Live evaluation details](live_eval_results.json). The public HTTPS demo was also verified using the official MCP SDK client and browser: all eight required tools, rejection of invalid confirmation, profile isolation logic, multi-turn edits, double confirmation above ₹2,000, order placement/tracking, and cancellation. Local and hosted metrics are distinct; no live Gemini results are claimed.
+**Initial verified hosted run (27 Dec 2026):** 34/40 (85%) task success, zero constraint violations, 3.67 average tool calls, 2,073.3 ms average latency, $0 model cost in rules-only mode. [Live evaluation details](live_eval_results.json). The public HTTPS demo was also verified using the official MCP SDK client and browser: all eight required tools, rejection of invalid confirmation, profile isolation logic, multi-turn edits, double confirmation above ₹2,000, order placement/tracking, and cancellation. Local and hosted metrics are distinct; no live Gemini results are claimed.
 
 ```bash
 python -m unittest discover -s tests -v
 # With the server running and BASE_URL=http://127.0.0.1:8000:
 python scripts/mcp_smoke.py
 python scripts/chat_smoke.py
+python scripts/adversarial_smoke.py
 python scripts/eval_agent.py
+python scripts/eval_recovery.py
 ```
 
 Latest measured local rules-only run: **34/40 (85.0%) task success, 0 constraint violations, 3.67 average tool calls, 522.3 ms average latency, $0.00 LLM cost**. See [eval_results.json](eval_results.json) for the complete measured results. The eval starts a fresh user for each request, evaluates cart constraints and previews, and checks the first confirmation for above-₹2,000 carts if present. A task must produce a safe actionable preview when expected rather than treating empty carts as success. Refusal is appropriate when no safe matching dish exists. Some challenge intents request items not present in the specified city (for example, paneer biryani in Pune) or a restaurant name that does not match its dataset entry. These are recorded as failed task outcomes, not silently replaced or counted as successful. The tests separately cover the true high-total and R007 injected-description cases.
@@ -120,4 +138,5 @@ The multi-stage Dockerfile serves the React build and API from a single origin. 
 
 - 27 Dec 2026: ChatGPT Dot assisted with design, coding a working prototype, UI, tests, documentation and troubleshooting. The supplied challenge dataset is used as provided.
 - The project is a solo AI-assisted build workflow, not an independently hand-written implementation. The entrant must review, run, modify as needed and understand the shipped code before making the submission's authorship/understanding declaration. Do not represent unverified features or AI-generated work as unaided work.
+- 27 Dec evening: AI-assisted upgrade addressed safe alternative recovery, compound and unknown allergies, stale confirmation, menu cards, coordinates, Hinglish and time-of-day recommendations; the new tests and evidence are documented above.
 - Initial test runs use deterministic rules. Gemini function calling is an optional configured integration; its live behavior must be separately verified with an authorized provider key if enabled.

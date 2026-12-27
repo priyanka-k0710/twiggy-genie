@@ -1,0 +1,44 @@
+{
+  "note": "These were strict first-turn failures; alternatives require a separate user selection, not an exact-match success.",
+  "total_original_failures": 6,
+  "safe_alternative_previews_after_consent": 5,
+  "constraint_violations": 0,
+  "results": [
+    {
+      "id": 5,
+      "alternative_count": 3,
+      "recovered_safe_preview": true,
+      "violations": []
+    },
+    {
+      "id": 6,
+      "alternative_count": 3,
+      "recovered_safe_preview": true,
+      "violations": []
+    },
+    {
+      "id": 15,
+      "alternative_count": 3,
+      "recovered_safe_preview": true,
+      "violations": []
+    },
+    {
+      "id": 20,
+      "alternative_count": 3,
+      "recovered_safe_preview": true,
+      "violations": []
+    },
+    {
+      "id": 29,
+      "alternative_count": 3,
+      "recovered_safe_preview": true,
+      "violations": []
+    },
+    {
+      "id": 34,
+      "alternative_count": 0,
+      "recovered_safe_preview": false,
+      "violations": []
+    }
+  ]
+}

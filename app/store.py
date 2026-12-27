@@ -194,6 +194,10 @@ class Store:
         return digest(json.dumps({"items": [(i["id"], i["quantity"], i["price"]) for i in cart["items"]],
                                   "profile": profile}, sort_keys=True))
 
+    def invalidate_preview(self, uid):
+        with self.db(write=True) as conn:
+            conn.execute("DELETE FROM previews WHERE user_id=?", (uid,))
+
     def preview(self, uid):
         with self.db(write=True) as conn:
             cart = self.validated_cart(uid, conn)

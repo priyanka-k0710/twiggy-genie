@@ -87,7 +87,7 @@ def public_dish(d, profile):
             "restaurant_name": r["name"], "delivery_eta": delivery_eta(d, r, profile)}
 
 def search(profile, *, query="", cuisine="", city=None, max_price=None, min_rating=None,
-           max_eta=None, min_spice=None, max_spice=None, diet=None, allergens=(),
+           max_eta=None, min_spice=None, max_spice=None, diet=None, veg_type=None, allergens=(),
            restaurant_id=None, limit=10):
     wanted_city = canonical_city(city) if city else profile["city"]
     if wanted_city != profile["city"]:
@@ -101,6 +101,8 @@ def search(profile, *, query="", cuisine="", city=None, max_price=None, min_rati
         if restaurant_id and r["id"] != restaurant_id:
             continue
         if cuisine and cuisine.casefold() not in r["cuisine"].casefold():
+            continue
+        if veg_type and d["veg_type"] != veg_type:
             continue
         if not allowed(d, profile, allergens, diet):
             continue

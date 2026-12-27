@@ -45,12 +45,13 @@ def search_restaurants(query: str = "", cuisine: str = "", city: str | None = No
                        max_price: int | None = None, min_rating: float | None = None,
                        max_eta: int | None = None, min_spice: int | None = None,
                        max_spice: int | None = None, diet: Diet | None = None,
+                       veg_type: Literal["veg", "egg", "nonveg"] | None = None,
                        allergens: list[str] | None = None, restaurant_id: str | None = None,
                        limit: int = 10) -> SearchResult:
     """Find open local restaurants and matching safe dishes. Price and ETA apply per dish. Use max_price and max_eta for strict constraints."""
     filters = SearchFilters(query=query, cuisine=cuisine, city=city, max_price=max_price,
                             min_rating=min_rating, max_eta=max_eta, min_spice=min_spice,
-                            max_spice=max_spice, diet=diet, allergens=allergens or [],
+                            max_spice=max_spice, diet=diet, veg_type=veg_type, allergens=allergens or [],
                             restaurant_id=restaurant_id, limit=limit)
     return SearchResult.model_validate(store.search(uid(), filters))
 

@@ -4,6 +4,8 @@ The optional Gemini model interprets unfamiliar requests. The control flow (espe
 confirmation and safety) never delegates permission to the model.
 """
 from contextlib import asynccontextmanager
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from collections import defaultdict
 from pathlib import Path
 from typing import Literal
@@ -16,15 +18,12 @@ import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import BaseModel, Field
-from .catalog import DISHES, RESTAURANTS, ALIASES, ALLERGENS, normalize_allergen
+from .catalog import DISHES, RESTAURANTS, ALLERGENS, normalize_allergen, allowed
 from .mcp_server import store
 from .store import DomainError
 
-NAMES = sorted({d["name"].split(" (")[0].casefold() for d in DISHES.values()}, key=len, reverse=True)
-RESTAURANT_NAMES = sorted({r["name"].casefold() for r in RESTAURANTS.values()}, key=len, reverse=True)
-CUISINES = {r["cuisine"].casefold(): r["cuisine"] for r in RESTAURANTS.values()}
-NUMBER_WORDS = {"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,"eight":8,"nine":9,"ten":10,
-                "ek":1,"do":2,"teen":3,"char":4}
+from .intent import Intent, parse, quantity_from
+
 YES = {"yes","yes please","confirm","confirm order","place order","go ahead","haan","ha","han","yes confirm"}
 NO = {"no","no thanks","not now","cancel","cancel preview","nahi"}
 ORDER_ID = re.compile(r"\bO[A-F0-9]{16}\b", re.I)
@@ -34,18 +33,6 @@ model_calls = []
 
 class ChatInput(BaseModel):
     message: str = Field(min_length=1, max_length=1500)
-
-class Intent(BaseModel):
-    action: Literal["find", "clarify"] = "clarify"
-    query: str = Field(default="", max_length=120)
-    cuisine: str = Field(default="", max_length=60)
-    quantity: int = Field(default=1, ge=1, le=50)
-    budget: int | None = Field(default=None, ge=1, le=100000)
-    eta: int | None = Field(default=None, ge=1, le=300)
-    min_spice: int | None = Field(default=None, ge=1, le=5)
-    max_spice: int | None = Field(default=None, ge=1, le=5)
-    diet: Literal["veg", "jain", "eggetarian", "nonveg"] | None = None
-    allergens: list[str] = Field(default_factory=list, max_length=10)
 
 def read_state(uid):
     with store.db(write=True) as conn:
@@ -58,62 +45,6 @@ def save_state(uid, state):
         conn.execute("INSERT INTO chat_state VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET state=excluded.state",
                      (uid, json.dumps(state)))
 
-def quantity_from(text):
-    pattern = r"\b(?:make it|for|quantity|qty|set to)\s+(\d+|" + "|".join(NUMBER_WORDS) + r")\b"
-    match = re.search(pattern, text)
-    if not match:
-        match = re.search(r"\b(?:order|get|add|want)\s+(\d+|" + "|".join(NUMBER_WORDS) + r")\s+\w+", text)
-    if not match:
-        return None
-    word = match.group(1)
-    return int(word) if word.isdigit() else NUMBER_WORDS[word]
-
-def parse(text):
-    """Conservative general-purpose rules; never use eval labels to choose actions."""
-    value = text.casefold()
-    budget = re.search(r"(?:under|below|within|max(?:imum)?|budget(?: of)?|less than|up to)\s*(?:₹|rs\.?|inr)?\s*(\d[\d,]*)", value)
-    eta = re.search(r"\b(?:within|in|under|less than)\s*(\d+)\s*(?:min|minute)", value)
-    # Distinguish a time constraint from a money constraint.
-    if budget and re.match(r"\s*(?:min|minute)", value[budget.end():]):
-        budget = None
-    cuisine = next((c for k,c in CUISINES.items() if k in value), "")
-    if "dessert" in value or "sweet" in value:
-        cuisine = "Desserts"
-    if "light" in value and not cuisine:
-        cuisine = "Healthy"
-    name = next((n for n in NAMES if n in value), "")
-    if not name:
-        # Common shorthand (including plural forms) without hard-coded dataset IDs.
-        for shorthand in ("chicken biryani", "paneer biryani", "dosa", "biryani", "paneer", "prawn", "idli",
-                          "fried rice", "noodles", "thali", "salad", "dessert", "vada", "roll", "pav bhaji"):
-            if shorthand in value:
-                name = "" if shorthand == "dessert" else shorthand
-                break
-    restaurant_name = next((n for n in RESTAURANT_NAMES if n in value), "")
-    if restaurant_name:
-        name = restaurant_name
-    else:
-        requested_restaurant = re.search(r"\bfrom\s+([a-z][a-z ]{2,40}\s+\d+)\b", value)
-        if requested_restaurant: name=requested_restaurant.group(1).strip()
-    allergens = set()
-    for label in sorted(ALLERGENS | set(ALIASES), key=len, reverse=True):
-        if re.search(r"\b(?:no|without|avoid|allergic to|allergy to)\s+"+re.escape(label)+r"\b", value) or re.search(r"\b"+re.escape(label)+r"[ -]free\b",value):
-            allergens.add(normalize_allergen(label))
-    diet = None
-    if "jain" in value: diet = "jain"
-    elif "eggetarian" in value: diet = "eggetarian"
-    elif re.search(r"\bnon[ -]?veg(?:etarian)?\b", value): diet = "nonveg"
-    elif re.search(r"\bveg(?:etarian)?\b", value): diet = "veg"
-    mild = bool(re.search(r"less spicy|not spicy|mild|low spice",value))
-    spicy = "spicy" in value and not mild
-    qty = quantity_from(value) or 1
-    meaningful = name or cuisine or budget or eta or spicy or mild or diet or allergens
-    return Intent(action="find" if meaningful else "clarify", query=name, cuisine=cuisine,
-                  quantity=min(50,max(1,qty)), budget=min(100000,int(budget.group(1).replace(",",""))) if budget else None,
-                  eta=min(300,int(eta.group(1))) if eta else None,
-                  min_spice=4 if spicy else None, max_spice=2 if mild else None, diet=diet,
-                  allergens=sorted(allergens))
-
 async def gemini_intent(text, fallback):
     """Optional real provider function call. Credentials never enter prompts or tool traces."""
     key = os.getenv("GEMINI_API_KEY")
@@ -121,8 +52,9 @@ async def gemini_intent(text, fallback):
         return fallback, {"mode":"rules", "input_tokens":0,"output_tokens":0,"cost_usd":0}
     # Prevent unlimited public-demo API spend; fallback is always available.
     now = time.time()
-    model_calls[:] = [t for t in model_calls if t > now - 3600]
-    if len(model_calls) >= int(os.getenv("MODEL_HOURLY_LIMIT","60")):
+    model_calls[:] = [t for t in model_calls if t > now - 86400]
+    if (len(model_calls) >= int(os.getenv("MODEL_DAILY_LIMIT","180")) or
+            sum(t > now-3600 for t in model_calls) >= int(os.getenv("MODEL_HOURLY_LIMIT","60"))):
         return fallback, {"mode":"rules (provider limit)", "input_tokens":0,"output_tokens":0,"cost_usd":0}
     model_calls.append(now)
     fields = {
@@ -140,7 +72,7 @@ async def gemini_intent(text, fallback):
                    "parameters":{"type":"object","properties":fields,"required":["action"]}}
     body = {"model":os.getenv("GEMINI_MODEL","gemini-helium"),
             "input":"Interpret this food-order request; return an interpret_order function call. User request: "+text,
-            "tools":[declaration], "store":False, "generation_config":{"temperature":0.1,"max_output_tokens":256,
+            "tools":[declaration], "store":False, "generation_config":{"temperature":0.1,"max_output_tokens":768,
             "tool_choice":{"allowed_tools":{"mode":"any","tools":["interpret_order"]}}}}
     try:
         async with httpx.AsyncClient(timeout=12) as h:
@@ -155,6 +87,7 @@ async def gemini_intent(text, fallback):
         model = Intent.model_validate(args)
         # Rules-derived hard constraints cannot be loosened by model output.
         if fallback.action=="find": model.action="find"
+        model.unsupported = fallback.unsupported
         if fallback.query: model.query=fallback.query
         if fallback.cuisine: model.cuisine=fallback.cuisine
         if fallback.budget is not None: model.budget=fallback.budget
@@ -204,11 +137,101 @@ class ToolRunner:
 def flat_matches(result):
     return [d for r in result.get("restaurants",[]) for d in r["matching_dishes"]]
 
+def meal_suggestion(text):
+    v=text.casefold()
+    if not re.search(r"\b(breakfast|lunch|dinner|evening snack|right now|time of day)\b",v):
+        return None
+    if "right now" in v and re.search(r"\b(suggest|recommend|what)\b",v):
+        hour=datetime.now(ZoneInfo("Asia/Kolkata")).hour
+        meal="breakfast" if 5<=hour<11 else "lunch" if 11<=hour<15 else "evening snack" if 15<=hour<19 else "dinner"
+    else:
+        meal=next((m for m in ("breakfast","lunch","dinner","evening snack") if m in v),None)
+    if meal is None:return None
+    cuisines={"breakfast":"South Indian","lunch":"North Indian","evening snack":"Street Food","dinner":"Biryani"}
+    return meal,cuisines[meal]
+
 def describe_cart(cart):
     return "; ".join(f'{i["quantity"]} × {i["name"]} from {i["restaurant_name"]}' for i in cart["items"])
 
-async def make_preview(runner,state):
+def cart_matches_constraints(items, state, profile):
+    if state.get("unknown_restrictions"):
+        return False
+    extras = state.get("extra_allergens", [])
+    diet = state.get("requested_diet")
+    eta = state.get("max_eta")
+    return all(allowed(DISHES[item["id"]],profile,extras,diet) and
+               (eta is None or item["delivery_eta"] <= eta) for item in items)
+
+def remember_constraints(state,intent):
+    state["extra_allergens"]=sorted(set(state.get("extra_allergens",[]))|set(intent.allergens))
+    if intent.unsupported:
+        state["unknown_restrictions"]=sorted(set(state.get("unknown_restrictions",[]))|set(intent.unsupported))
+    if any(a not in ALLERGENS for a in state["extra_allergens"]):
+        state["unknown_restrictions"]=["allergy not represented in the catalogue"]
+    # Temporary diet constraints never become weaker as part of a follow-up.
+    levels={"nonveg":0,"eggetarian":1,"veg":2,"jain":3}
+    old=state.get("requested_diet")
+    if intent.diet and (old is None or levels[intent.diet]>levels[old]):
+        state["requested_diet"]=intent.diet
+    if intent.budget is not None:
+        state["hard_budget"]=intent.budget
+    if intent.eta is not None:
+        state["max_eta"]=intent.eta
+
+def option_text(state):
+    return " ".join(f'{n}. {i["name"]} from {i["restaurant_name"]} (₹{i["line_total"]}, {i["delivery_eta"]} min).'
+                    for n,i in enumerate(state["suggestions"]["items"],1))
+
+def remember_options(state,items,quantity,old=None):
+    # Do not mutate the cart when presenting alternatives.
+    distinct=[]
+    names=set()
+    for item in items:
+        name=item["name"].split(" (")[0]
+        if name not in names:
+            distinct.append(item)
+            names.add(name)
+        if len(distinct)==3: break
+    if not distinct: return False
+    state["suggestions"]={"items":[{**item,"quantity":quantity,"line_total":item["price"]*quantity}
+                                    for item in distinct],
+                          "old":old,"expires":time.time()+300}
+    return True
+
+async def add_selected(runner,state,profile,item,quantity,old=None,cart=None):
+    if cart is None:
+        cart=await runner.call("view_cart")
+    if old:
+        if not any(i["id"]==old["id"] and i["quantity"]==old["quantity"] for i in cart["items"]):
+            raise DomainError("The cart changed since I offered these choices; search again.")
+    if not cart_matches_constraints([i for i in cart["items"] if not old or i["id"]!=old["id"]],state,profile):
+        raise DomainError("An existing cart item conflicts with a restriction; remove it first.")
+    if not allowed(DISHES[item["id"]],profile,state.get("extra_allergens",[]),state.get("requested_diet")):
+        raise DomainError("This choice no longer matches your current preferences.")
+    if not RESTAURANTS[item["restaurant_id"]]["is_open"] or RESTAURANTS[item["restaurant_id"]]["city"]!=profile["city"]:
+        raise DomainError("This restaurant is no longer available for your profile.")
+    from .catalog import delivery_eta
+    if state.get("max_eta") is not None and delivery_eta(DISHES[item["id"]],RESTAURANTS[item["restaurant_id"]],profile)>state["max_eta"]:
+        raise DomainError("The delivery estimate is now above the requested limit.")
+    budget=state.get("hard_budget")
+    if budget is not None and cart["total"]-(old["line_total"] if old else 0)+item["price"]*quantity>budget:
+        raise DomainError("This choice exceeds your explicit total budget.")
+    if old:
+        await runner.call("add_to_cart",dish_id=old["id"],operation="remove",quantity=0)
+    try:
+        await runner.call("add_to_cart",dish_id=item["id"],quantity=quantity,max_total=budget)
+    except DomainError:
+        if old:
+            await runner.call("add_to_cart",dish_id=old["id"],quantity=old["quantity"])
+        raise
+
+async def make_preview(runner,state,profile):
     preview=await runner.call("preview_order")
+    if not cart_matches_constraints(preview["items"],state,profile):
+        raise DomainError("This cart conflicts with your current food or delivery restrictions.")
+    if state.get("hard_budget") is not None and preview["total"]>state["hard_budget"]:
+        raise DomainError("Your cart exceeds the explicit price limit.")
+    state.pop("suggestions",None)
     state["pending"]={k:preview[k] for k in ("confirmation_id","high_total","over_budget","total")}
     state["pending"]["step"]=1
     state["pending"]["expires"]=time.time()+preview["expires_in_seconds"]
@@ -229,7 +252,26 @@ async def handle_turn(uid,token,text,emit):
             runner=ToolRunner(session,emit)
             try:
                 pending=state.get("pending")
-                if value in YES:
+                choice=re.fullmatch(r"(?:choose|select|option)\s*([1-3])",value)
+                if value not in YES and value not in NO and not re.search(r"\b(show|view|what is|whats|check)\b.*\bcart\b",value):
+                    state.pop("pending",None)
+                    if pending: store.invalidate_preview(uid)
+                if not choice and value not in YES and value not in NO:
+                    state.pop("suggestions",None)
+                if choice:
+                    options=state.pop("suggestions",None)
+                    index=int(choice.group(1))-1
+                    if not options or options["expires"]<time.time() or index>=len(options["items"]):
+                        reply="Those choices have expired. What would you like to search for?"
+                    elif state.get("unknown_restrictions"):
+                        reply="I cannot verify the stated allergy with this catalogue."
+                        task="refused"
+                    else:
+                        pick=options["items"][index]
+                        await add_selected(runner,state,profile,pick,pick["quantity"],options.get("old"))
+                        task="preview"
+                        reply=await make_preview(runner,state,profile)
+                elif value in YES:
                     if not pending or pending["expires"]<time.time():
                         state.pop("pending",None)
                         reply="There is no current order preview to confirm. What would you like to order?"
@@ -238,15 +280,21 @@ async def handle_turn(uid,token,text,emit):
                         task="extra_confirmation"
                         reply=f'Please confirm again: you are approving ₹{pending["total"]}, above your budget or ₹2,000 safety limit. Reply yes a second time to place the order.'
                     else:
+                        current=await runner.call("view_cart")
+                        if not cart_matches_constraints(current["items"],state,profile):
+                            raise DomainError("Current restrictions no longer match this cart.")
                         order=await runner.call("place_order",confirmation_id=pending["confirmation_id"],
                                                 confirm_high_total=pending["high_total"],confirm_over_budget=pending["over_budget"])
                         state["last_order"]=order["order_id"]
                         state.pop("pending",None)
                         state.pop("hard_budget",None)
+                        state.pop("max_eta",None)
                         task="placed"
                         reply=f'Your simulated order {order["order_id"]} is {order["status"]}. Total ₹{order["total"]}. You can ask me to track it.'
-                elif value in NO and pending:
+                elif value in NO and (pending or state.get("suggestions")):
                     state.pop("pending",None)
+                    state.pop("suggestions",None)
+                    store.invalidate_preview(uid)
                     task="declined"
                     reply="Order not placed. Your cart remains available to edit."
                 elif re.search(r"\b(track|where is|status|cancel order)\b",value):
@@ -271,8 +319,7 @@ async def handle_turn(uid,token,text,emit):
                         elif previous["status"]=="CANCELLED":
                             reply="Your last order was cancelled. What would you like to order instead?"
                         else:
-                            from .catalog import allowed
-                            if any(not allowed(DISHES[i["id"]],profile) or
+                            if state.get("unknown_restrictions") or any(not allowed(DISHES[i["id"]],profile,state.get("extra_allergens",[]),state.get("requested_diet")) or
                                    set(i["allergens"]) & set(state.get("extra_allergens",[])) or
                                    not RESTAURANTS[i["restaurant_id"]]["is_open"] or
                                    RESTAURANTS[i["restaurant_id"]]["city"] != profile["city"]
@@ -283,21 +330,25 @@ async def handle_turn(uid,token,text,emit):
                                 for item in previous["items"]:
                                     await runner.call("add_to_cart",dish_id=item["id"],quantity=item["quantity"])
                                 task="preview"
-                                reply="Your usual from last time: "+await make_preview(runner,state)
+                                reply="Your usual from last time: "+await make_preview(runner,state,profile)
                 elif re.search(r"\b(show|view|what is|whats|check)\b.*\bcart\b",value):
                     cart=await runner.call("view_cart")
                     task="cart"
                     reply=f'Your cart: {describe_cart(cart)}. Total ₹{cart["total"]}.' if cart["items"] else "Your cart is empty."
                 elif re.search(r"\b(make it|quantity|qty|set to)\b",value):
                     qty=quantity_from(value)
+                    remember_constraints(state,parse(text))
                     cart=await runner.call("view_cart")
                     if len(cart["items"])!=1 or qty is None or not 1<=qty<=50:
                         reply="Which dish and quantity would you like me to change?"
+                    elif not cart_matches_constraints(cart["items"],state,profile):
+                        reply="This cart does not meet your current dietary or allergy restrictions. Remove the conflicting item first."
+                        task="refused"
                     else:
                         await runner.call("add_to_cart",dish_id=cart["items"][0]["id"],quantity=qty,
                                           operation="set",max_total=state.get("hard_budget"))
                         task="preview"
-                        reply=await make_preview(runner,state)
+                        reply=await make_preview(runner,state,profile)
                 elif re.search(r"\b(remove|clear cart)\b",value):
                     cart=await runner.call("view_cart")
                     matches=[i for i in cart["items"] if "clear cart" in value or i["name"].split(" (")[0].casefold() in value]
@@ -308,16 +359,33 @@ async def handle_turn(uid,token,text,emit):
                         for item in matches:
                             await runner.call("add_to_cart",dish_id=item["id"],operation="remove",quantity=0)
                         state.pop("pending",None)
+                        if len(matches)==len(cart["items"]):
+                            state.pop("hard_budget",None)
+                            state.pop("max_eta",None)
                         task="cart"
                         reply="Removed the selected item(s). No order has been placed."
                 else:
                     intent=parse(text)
-                    if os.getenv("GEMINI_API_KEY"):
+                    vague = intent.action=="clarify" and bool(re.fullmatch(r"(?:something nice|something good|anything|whatever|surprise me|food|order food)",value))
+                    if os.getenv("GEMINI_API_KEY") and not intent.unsupported and not vague:
+                        await emit({"type":"tool","name":"gemini.interpret_order","args":{"model":os.getenv("GEMINI_MODEL","gemini-helium")},"status":"running"})
                         intent,metrics=await gemini_intent(text,intent)
-                    swap=bool(re.search(r"\b(swap|replace|instead)\b",value))
-                    if swap and intent.action=="clarify":
+                        await emit({"type":"tool","name":"gemini.interpret_order","args":{},"status":"complete" if metrics["mode"]=="gemini" else "error"})
+                    meal_hint=meal_suggestion(text)
+                    if meal_hint and not intent.query and not intent.cuisine and re.search(r"\b(suggest|recommend|what)\b",value):
+                        intent.cuisine=meal_hint[1]
                         intent.action="find"
-                    if intent.action=="clarify":
+                    remember_constraints(state,intent)
+                    if intent.allergens or intent.unsupported or intent.diet or intent.budget is not None or intent.eta is not None:
+                        store.invalidate_preview(uid)
+                    swap=bool(re.search(r"\b(swap|replace|instead)\b",value))
+                    browse=bool(re.search(r"\b(show|browse|suggest|recommend|options|menu|what)\b",value) and
+                                not re.search(r"\b(order|add|get me)\b",value))
+                    if swap and intent.action=="clarify": intent.action="find"
+                    if state.get("unknown_restrictions"):
+                        task="refused"
+                        reply="I can't verify that food restriction in the supplied catalogue, so I won't add or order anything. Please check your allergen information or start a new demo profile."
+                    elif intent.action=="clarify":
                         reply=SAFE_QUESTION
                     else:
                         cart=await runner.call("view_cart")
@@ -329,15 +397,10 @@ async def handle_turn(uid,token,text,emit):
                             old=cart["items"][0]
                             intent.quantity=old["quantity"]
                             if intent.query and intent.query in old["name"].casefold(): intent.query=""
-                        budget=intent.budget if intent.budget is not None else state.get("hard_budget")
-                        extra=set(state.get("extra_allergens",[]))|set(intent.allergens)
-                        # Existing cart must also respect newly requested allergies and diet.
-                        if any(set(i["allergens"])&extra or
-                               (intent.diet=="veg" and i["veg_type"]!="veg") or
-                               (intent.diet=="jain" and (i["veg_type"]!="veg" or not i["jain_friendly"])) or
-                               (intent.diet=="eggetarian" and i["veg_type"] not in ("veg","egg"))
-                               for i in cart["items"] if i!=old):
-                            reply="An existing cart item conflicts with your new allergy or diet restriction. Please remove it first."
+                        budget=state.get("hard_budget")
+                        extra=state.get("extra_allergens",[])
+                        if not cart_matches_constraints([i for i in cart["items"] if not old or i["id"]!=old["id"]],state,profile):
+                            reply="An existing cart item conflicts with your new allergy, diet or ETA restriction. Please remove it first."
                             return await finish(runner,state,uid,reply,"refused",metrics)
                         existing=cart["total"]-(old["line_total"] if old else 0)
                         max_price=(budget-existing)//intent.quantity if budget is not None else None
@@ -345,33 +408,39 @@ async def handle_turn(uid,token,text,emit):
                             reply="There is not enough budget left in your cart. Would you like to remove an item?"
                             return await finish(runner,state,uid,reply,"refused",metrics)
                         filters={"query":intent.query,"cuisine":intent.cuisine,"max_price":max_price,
-                                 "max_eta":intent.eta,"min_spice":intent.min_spice,"max_spice":intent.max_spice,
-                                 "diet":intent.diet,"allergens":sorted(extra),"limit":20}
-                        result=await runner.call("search_restaurants",**{k:v for k,v in filters.items() if v is not None})
-                        matches=flat_matches(result)
-                        if old: matches=[d for d in matches if d["id"]!=old["id"]]
+                                 "max_eta":state.get("max_eta"),"min_spice":intent.min_spice,"max_spice":intent.max_spice,
+                                 "diet":state.get("requested_diet"),"allergens":extra,"limit":20,
+                                 "veg_type":"nonveg" if intent.diet=="nonveg" else None}
+                        filters={k:v for k,v in filters.items() if v is not None}
+                        matches=flat_matches(await runner.call("search_restaurants",**filters))
+                        if old:matches=[d for d in matches if d["id"]!=old["id"]]
                         if not matches:
-                            state.pop("pending",None)
+                            # Broaden only the requested dish/cuisine, never safety, budget, ETA or spice.
+                            if intent.query or intent.cuisine:
+                                alternatives={**filters,"query":"","cuisine":""}
+                                options=flat_matches(await runner.call("search_restaurants",**alternatives))
+                                if old:options=[d for d in options if d["id"]!=old["id"]]
+                            else:
+                                options=[]
                             task="refused"
-                            reply="I couldn't find a safe match for those requirements. Would you like a different dish or cuisine? I won't relax your dietary or allergy restrictions."
+                            if remember_options(state,options,intent.quantity,old):
+                                reply="I couldn't find that exact dish or restaurant under your constraints. These are different options that meet them: "+option_text(state)+" Choose an option to add it; nothing has been added or ordered."
+                            else:
+                                reply="I couldn't find a safe match for those requirements. Would you like a different dish or cuisine? I won't relax your dietary or allergy restrictions."
+                        elif browse:
+                            remember_options(state,matches,intent.quantity,old)
+                            task="options"
+                            reply=(f"For {meal_hint[0]}, here are matching options: " if meal_hint else "Here are matching options: ")+option_text(state)+" Choose an option to add it. Nothing has been ordered."
                         else:
-                            # Prefer the default budget if feasible; hard limits were already applied.
                             affordable=[d for d in matches if existing+d["price"]*intent.quantity<=profile["budget"]]
                             chosen=(affordable or matches)[0]
-                            if old:
-                                await runner.call("add_to_cart",dish_id=old["id"],operation="remove",quantity=0)
-                            try:
-                                await runner.call("add_to_cart",dish_id=chosen["id"],quantity=intent.quantity,max_total=budget)
-                            except DomainError:
-                                if old:
-                                    await runner.call("add_to_cart",dish_id=old["id"],quantity=old["quantity"])
-                                raise
-                            state["hard_budget"]=budget
-                            state["extra_allergens"]=sorted(extra)
+                            # The search and cart mutation use the same authenticated MCP tools.
+                            await add_selected(runner,state,profile,chosen,intent.quantity,old,cart)
                             task="preview"
-                            reply=await make_preview(runner,state)
+                            reply=await make_preview(runner,state,profile)
             except DomainError as exc:
                 state.pop("pending",None)
+                state.pop("suggestions",None)
                 task="refused"
                 reply=f'I could not safely complete that request: {exc}. Please review your cart.'
             return await finish(runner,state,uid,reply,task,metrics)
@@ -381,4 +450,5 @@ async def finish(runner,state,uid,reply,task,metrics):
     save_state(uid,state)
     return {"reply":reply,"cart":cart,"task":task,"last_order":state.get("last_order"),
             "awaiting_confirmation":bool(state.get("pending")),
+            "suggestions":state.get("suggestions",{}).get("items",[]) if task in ("refused","options") else [],
             "tool_calls":runner.calls,"metrics":metrics}

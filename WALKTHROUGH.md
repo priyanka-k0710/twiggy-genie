@@ -13,6 +13,12 @@ Before using the final submission links, run the app yourself, inspect the code 
 9. **ETA:** Haversine distance from known coordinates, estimate road distance/travel time and add prep minutes. City centre is the stated fallback for missing coordinates.
 10. **Next improvements:** durable managed database, actual address geocoding, verified LLM integration, advanced monitoring and broader multilingual tests.
 
+## What changed after the initial 85% eval?
+
+Six exact first-turn cases were not fulfilled. The upgraded agent still refuses to invent unavailable dishes, but it offers real alternative choices when possible. In five of the six cases, selecting an alternative produced a safe preview; one had no eligible item under its hard budget. The tests retain the strict first-turn score separately. The meaningful engineering change is the consent-based alternative flow and revalidation, not a fabricated percentage.
+
+Try “show vegetarian options under ₹300,” select a card, inspect the cart and tool trace, then add a new allergy restriction and verify that the earlier preview is retired. Try “suggest food for right now” and a short Hinglish request.
+
 ## Practical demonstration
 - Fresh demo profile in Bengaluru, veg + peanut allergy, budget ₹300.
 - Ask “Something spicy under ₹300 in 30 minutes, vegetarian, no peanuts.”

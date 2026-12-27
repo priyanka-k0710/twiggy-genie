@@ -64,6 +64,13 @@ def user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
 def health():
     return {"status": "ok"}
 
+@app.get("/api/capabilities")
+def capabilities():
+    import os
+    return {"provider_configured":bool(os.getenv("GEMINI_API_KEY")),
+            "model":os.getenv("GEMINI_MODEL","gemini-helium") if os.getenv("GEMINI_API_KEY") else None,
+            "simulation":True,"dataset_restaurants":120,"dataset_dishes":3000}
+
 @app.post("/api/eval/token")
 def eval_token(profile: Profile):
     return store.new_user(profile)

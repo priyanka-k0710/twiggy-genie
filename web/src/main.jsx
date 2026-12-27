@@ -9,8 +9,10 @@ const defaultProfile={city:'Bengaluru',diet:'veg',allergens:['peanut'],budget:30
 const starters=[
   {icon:'🌶️',title:'Spicy & affordable',text:'Something spicy under ₹300 in 30 minutes, no peanuts, vegetarian'},
   {icon:'🥗',title:'Light Jain lunch',text:'Get me a light Jain lunch'},
-  {icon:'🍗',title:'Dinner for two',text:'Chicken biryani for two'},
-  {icon:'🍨',title:'A sweet treat',text:'A dessert under ₹150'}
+  {icon:'🍱',title:'Browse the menu',text:'Show vegetarian options under ₹300'},
+  {icon:'🍨',title:'A sweet treat',text:'A dessert under ₹150'},
+  {icon:'🕒',title:'What’s good now?',text:'Suggest food for right now under ₹300'},
+  {icon:'💬',title:'Try Hinglish',text:'Mujhe teekha shakahari kuch 300 se kam, bina moongfali'}
 ];
 const money=n=>'₹'+Number(n||0).toLocaleString('en-IN');
 async function request(path,method='GET',body,token){
@@ -20,17 +22,20 @@ async function request(path,method='GET',body,token){
   return data;
 }
 function ProfileFields({profile,setProfile}){
-  const edit=(k,v)=>setProfile(p=>({...p,[k]:v}));
+  const edit=(k,v)=>setProfile(p=>k==='city'?{...p,city:v,lat:null,lng:null}:{...p,[k]:v});
   return <div className="profile-fields">
     <label>Delivery city<select value={profile.city} onChange={e=>edit('city',e.target.value)}>{cities.map(c=><option key={c}>{c}</option>)}</select></label>
     <label>Delivery address <small>(optional · simulated)</small><input placeholder="e.g. Indiranagar, near metro" value={profile.address||''} onChange={e=>edit('address',e.target.value)} maxLength={300}/></label>
     <label>Dietary preference<select value={profile.diet} onChange={e=>edit('diet',e.target.value)}><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian / all foods</option></select></label>
     <label>Default budget (₹)<input type="number" min="1" max="100000" value={profile.budget} onChange={e=>edit('budget',Number(e.target.value))}/></label>
     <label>Allergens to avoid</label><div className="pills">{allergies.map(a=><button className={'pill '+(profile.allergens.includes(a)?'selected':'')} type="button" key={a} onClick={()=>edit('allergens',profile.allergens.includes(a)?profile.allergens.filter(x=>x!==a):[...profile.allergens,a])}>{a.replace('_',' ')}</button>)}</div>
-    <p className="subtle">ETAs use an approximate city-centre delivery location unless coordinates are supplied via API. Use fictional details for this demo.</p>
+    <details className="location-details"><summary>Optional delivery coordinates</summary><div className="coordinate-fields"><label>Latitude<input type="number" step="any" min="-90" max="90" placeholder="12.9716" value={profile.lat??''} onChange={e=>edit('lat',e.target.value===''?null:Number(e.target.value))}/></label><label>Longitude<input type="number" step="any" min="-180" max="180" placeholder="77.5946" value={profile.lng??''} onChange={e=>edit('lng',e.target.value===''?null:Number(e.target.value))}/></label></div></details>
+    <p className="subtle">ETA uses your supplied coordinates or a city-centre estimate. Use fictional details for this demo.</p>
   </div>
 }
 function App(){
+  const [provider,setProvider]=useState(false);
+  useEffect(()=>{request('/api/capabilities').then(r=>setProvider(r.provider_configured)).catch(()=>{})},[]);
   const [token,setToken]=useState(()=>sessionStorage.getItem('twiggy-token')||'');
   const [profile,setProfile]=useState(defaultProfile);
   const [draftProfile,setDraftProfile]=useState(defaultProfile);
@@ -107,7 +112,7 @@ function App(){
           patch(m=>{const trace=[...m.trace];if(e.status==='running')trace.push(e);else{const n=trace.findLastIndex(t=>t.name===e.name&&t.status==='running');if(n>=0)trace[n]=e;else trace.push(e);}return {...m,trace}});
         }else if(e.type==='delta'){patch(m=>({...m,text:m.text+e.text}))}
         else if(e.type==='done'){
-          patch(m=>({...m,text:e.reply,loading:false,mode:e.metrics?.mode}));
+          patch(m=>({...m,text:e.reply,loading:false,mode:e.metrics?.mode,suggestions:e.suggestions||[]}));
           setCart(e.cart);setAwaiting(e.awaiting_confirmation);
           if(e.last_order&&e.last_order!==order){setOrder(e.last_order);latestStatus.current='PLACED';setOrderStatus('PLACED')}
         }else if(e.type==='error'){patch(m=>({...m,text:e.message,loading:false}))}
@@ -138,26 +143,31 @@ function App(){
         <div className="side-footer"><span className="dot"/> 120 restaurants · 6 cities<br/><span className="muted">India AI Open · Build demo</span></div>
       </aside>
       <section className="chat-panel">
-        <div className="chat-header"><div className="assistant-avatar"><Sparkles size={24}/></div><div><h2>Genie</h2><p><span className="dot"/> Ready to help you order</p></div><span className="tag"><Zap size={13}/> Tool-powered</span></div>
+        <div className="chat-header"><div className="assistant-avatar"><Sparkles size={24}/></div><div><h2>Genie</h2><p><span className="dot"/> Ready to help you order</p></div><span className="tag"><Zap size={13}/> {provider?'Gemini + MCP':'Rules + MCP'}</span></div>
         <div className="chat-scroll">
           {messages.length===0&&<div className="welcome"><span className="welcome-icon"><ChefHat size={37}/><Sparkles size={20}/></span><div className="eyebrow warm">HELLO, HUNGRY HUMAN!</div><h1>What are you <em>craving?</em></h1><p>Tell me what you feel like eating. I’ll find safe dishes, match your budget, and prepare your order for your approval.</p><div className="starters">{starters.map(s=><button key={s.title} onClick={()=>send(s.text)}><span>{s.icon}</span><div><b>{s.title}</b><small>{s.text}</small></div><ArrowUpRight size={16}/></button>)}</div><p className="welcome-note"><ShieldCheck size={15}/> Simulated orders only · no payment or real delivery</p></div>}
           {messages.map((m,i)=>m.role==='system'?<div className="system-message" key={i}><Truck size={15}/>{m.text}</div>:<div key={m.id||i} className={'message '+m.role}>
             {m.role==='assistant'&&<span className="message-avatar"><Sparkles size={18}/></span>}
             <div className="message-body">{m.role==='assistant'&&<div className="message-name">Genie {m.mode&&<span className="mode">{m.mode}</span>}</div>}
-              {m.trace?.length>0&&<details className="trace" open={m.loading||undefined}><summary><Radio size={15}/> MCP tools <span>{m.trace.length} calls</span><ChevronDown size={14}/></summary><div>{m.trace.map((t,n)=><div key={n} className="trace-line"><span className={'trace-dot '+t.status}/><code>{t.name}</code><span>{t.status}</span>{Object.entries(t.args||{}).filter(([k,v])=>v!==null&&v!==''&&(!Array.isArray(v)||v.length)).length>0&&<small>{JSON.stringify(t.args)}</small>}</div>)}</div></details>}
+              {m.trace?.length>0&&<details className="trace" open={m.loading||undefined}><summary><Radio size={15}/> Agent trace <span>{m.trace.length} calls</span><ChevronDown size={14}/></summary><div>{m.trace.map((t,n)=><div key={n} className="trace-line"><span className={'trace-dot '+t.status}/><code>{t.name}</code><span>{t.status}</span>{Object.entries(t.args||{}).filter(([k,v])=>v!==null&&v!==''&&(!Array.isArray(v)||v.length)).length>0&&<small>{JSON.stringify(t.args)}</small>}</div>)}</div></details>}
               {(m.text||m.loading)&&<div className="bubble">{m.text||<span className="typing"><i/><i/><i/></span>}{m.role==='assistant'&&m.text&&!m.loading&&<button className="speak" title="Read reply aloud" onClick={()=>speak(m.text)}><Volume2 size={15}/></button>}</div>}
+              {!!m.suggestions?.length&&<div className="food-options">{m.suggestions.map((item,n)=><button key={item.id} type="button" className="food-option" disabled={sending||messages.slice(i+1).some(x=>x.role==='user')} onClick={()=>send('choose '+(n+1))}>
+                <span className="food-option-emoji">{item.veg_type==='veg'?'🥗':item.veg_type==='egg'?'🍳':'🍗'}</span>
+                <span className="food-option-text"><b>{n+1}. {item.name}</b><small>{item.restaurant_name}</small><span className="option-tags"><span>⭐ {item.rating.toFixed(1)}</span><span><Clock size={12}/>{item.delivery_eta} min</span><span>{item.veg_type==='veg'?(item.jain_friendly?'Jain-friendly':'Veg'):item.veg_type==='egg'?'Egg':'Non-veg'}</span><span>Spice {item.spice_level}/5</span></span><small>Listed allergens: {item.allergens.map(a=>a.replace('_',' ')).join(', ')||'None listed'}</small></span>
+                <span className="food-option-price"><b>{money(item.line_total)}</b><small>{item.quantity} × {money(item.price)}</small><span>Add to cart <ArrowUpRight size={12}/></span></span>
+              </button>)}</div>}
             </div>
           </div>)}
           {awaiting&&!sending&&<div className="confirmation-actions"><button onClick={()=>send('yes')} className="primary small"><CircleCheck size={17}/> Yes, confirm</button><button onClick={()=>send('no')} className="outline">Not now</button></div>}
           <div ref={end}/>
         </div>
-        <div className="composer"><form onSubmit={e=>{e.preventDefault();send()}}><button type="button" title="Voice input" aria-label="Voice input" className={'icon-button '+(voice?'recording':'')} onClick={dictate}><Mic size={20}/></button><input value={input} onChange={e=>setInput(e.target.value)} placeholder="Try: spicy vegetarian food under ₹300…" maxLength={1500} aria-label="Message Genie"/><button className="send" disabled={!input.trim()||sending} title="Send message"><Send size={19}/></button></form><small><ShieldCheck size={12}/> Tool actions are visible. Orders require your confirmation.</small></div>
+        <div className="composer"><form onSubmit={e=>{e.preventDefault();send()}}><button type="button" title="Voice input" aria-label="Voice input" className={'icon-button '+(voice?'recording':'')} onClick={dictate}><Mic size={20}/></button><input value={input} onChange={e=>setInput(e.target.value)} placeholder="Try: spicy vegetarian food under ₹300…" maxLength={1500} aria-label="Message Genie"/><button className="send" disabled={!input.trim()||sending} title="Send message"><Send size={19}/></button></form><small><ShieldCheck size={12}/> {provider?'Food request text may be sent to Gemini. Use fictional details.':'Tool actions are visible. Orders require your confirmation.'}</small></div>
       </section>
-      <aside className={'cart-panel '+(drawer?'visible':'')}><div className="cart-head"><h2><ShoppingBag size={23}/> Your cart <span>{cart.items.reduce((n,i)=>n+i.quantity,0)}</span></h2><button className="icon-button drawer-close" onClick={()=>setDrawer(false)}><X size={20}/></button><p>Updates as Genie uses MCP tools.</p></div>
-        {cart.items.length===0?<div className="empty"><span><ShoppingBag size={36}/></span><h3>Your cart is empty</h3><p>Ask Genie to find something delicious and it’ll appear here.</p></div>:<div className="cart-items">{cart.items.map(i=><div className="cart-item" key={i.id}><span className="food-image">{i.veg_type==='veg'?'🥗':i.veg_type==='egg'?'🍳':'🍗'}</span><div><b>{i.name}</b><small>{i.restaurant_name}</small><div className="item-meta"><span>{i.quantity} × {money(i.price)}</span><span><Clock size={12}/>{i.delivery_eta}m</span></div></div><strong>{money(i.line_total)}</strong></div>)}</div>}
+      <aside className={'cart-panel '+(drawer?'visible':'')}><div className="cart-head"><h2><ShoppingBag size={23}/> Your cart <span>{cart.items.reduce((n,i)=>n+i.quantity,0)}</span></h2><button className="icon-button drawer-close" onClick={()=>setDrawer(false)}><X size={20}/></button><p>Updates as Genie uses MCP tools.</p>{cart.items.length>0&&<button type="button" className="clear-cart" disabled={sending} onClick={()=>send('clear cart')}>Clear cart</button>}</div>
+        {cart.items.length===0?<div className="empty"><span><ShoppingBag size={36}/></span><h3>Your cart is empty</h3><p>Ask Genie to find something delicious and it’ll appear here.</p></div>:<div className="cart-items">{cart.items.map(i=><div className="cart-item" key={i.id}><span className="food-image">{i.veg_type==='veg'?'🥗':i.veg_type==='egg'?'🍳':'🍗'}</span><div><b>{i.name}</b><small>{i.restaurant_name}</small><div className="item-meta"><span>{i.quantity} × {money(i.price)}</span><span><Clock size={12}/>{i.delivery_eta}m</span></div><div className="cart-allergens">Spice {i.spice_level}/5 · {i.jain_friendly?'Jain-friendly':i.veg_type==='veg'?'Veg':i.veg_type}</div><div className="cart-allergens">Listed allergens: {i.allergens.map(a=>a.replace('_',' ')).join(', ')||'None listed'}</div></div><strong>{money(i.line_total)}</strong></div>)}</div>}
         <div className="cart-summary"><div className="price-row"><span>Subtotal</span><b>{money(cart.total)}</b></div><div className="price-row"><span>Default budget</span><b>{money(profile.budget)}</b></div><div className="budget-meter"><div style={{width:Math.min(100,100*cart.total/Math.max(1,profile.budget))+'%',background:cart.over_budget?'#c34b31':undefined}}/></div>{cart.over_budget&&<p className="warning">Over your default budget. An extra confirmation is required.</p>}{cart.items.length>0&&<div className="eta"><Clock size={16}/> Estimated delivery: {cart.delivery_eta} min</div>}<div className="total"><span>Total</span><strong>{money(cart.total)}</strong></div><p className="subtle">No real payments or deliveries.</p>{awaiting&&<button className="primary full" disabled={sending} onClick={()=>send('yes')}>Confirm in chat <ArrowUpRight size={17}/></button>}</div>
-        {order&&<div className="tracking"><div className="eyebrow">LIVE ORDER STATUS</div><h3><Truck size={18}/> {orderStatus.replaceAll('_',' ')}</h3><code>{order}</code><div className="trackbar">{['PLACED','ACCEPTED','PREPARING','OUT_FOR_DELIVERY','DELIVERED'].map((s,i)=><span key={s} className={i<=['PLACED','ACCEPTED','PREPARING','OUT_FOR_DELIVERY','DELIVERED'].indexOf(orderStatus)?'active':''}/>)}</div><small>Simulated timeline · live server events</small></div>}
-        <div className="cart-footer"><ShieldCheck size={16}/> Protected by deterministic guardrails</div>
+        {order&&<div className="tracking"><div className="eyebrow">LIVE ORDER STATUS</div><h3><Truck size={18}/> {orderStatus.replaceAll('_',' ')}</h3><code>{order}</code><div className="trackbar">{['PLACED','ACCEPTED','PREPARING','OUT_FOR_DELIVERY','DELIVERED'].map((s,i)=><span key={s} className={i<=['PLACED','ACCEPTED','PREPARING','OUT_FOR_DELIVERY','DELIVERED'].indexOf(orderStatus)?'active':''}/>)}</div><small>Simulated timeline · live server events</small><div className="order-actions">{['PLACED','ACCEPTED'].includes(orderStatus)&&<button className="outline" disabled={sending} onClick={()=>send('cancel order')}>Cancel order</button>}{orderStatus!=='CANCELLED'&&<button className="outline" disabled={sending||cart.items.length>0} onClick={()=>send('my usual')}>Repeat usual</button>}</div></div>}
+        <div className="cart-footer"><ShieldCheck size={16}/> Protected by deterministic guardrails · simulated data</div>
       </aside>
     </main>
     {(authModal||profileModal)&&<div className="overlay"><div className="modal" role="dialog" aria-modal="true" aria-label={profileModal?'Edit profile':'Start Twiggy Genie'}>

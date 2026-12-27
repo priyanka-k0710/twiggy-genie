@@ -28,6 +28,7 @@ There is one source of truth: the commerce service in `app/store.py`. The REST A
 | app/models.py | Pydantic validation and tool response models. |
 | app/store.py | SQLite transactions, profiles, hashed sessions, carts, confirmation, simulated orders. |
 | app/mcp_server.py | Official FastMCP SDK, per-user bearer verification, eight typed tools. |
+| app/intent.py | Deterministic constraint extraction, compound allergens and common Hinglish phrases. |
 | app/agent.py | Natural-language interpretation, explicit stateful confirmation, optional Gemini function call, actual remote MCP client. |
 | app/main.py | Expresses REST routes, SSE chat/tracking, React asset delivery. |
 | web/src/main.jsx | React sign-up, demo, chat, tool trace, live cart and order timeline. |
@@ -48,11 +49,18 @@ There is one source of truth: the commerce service in `app/store.py`. The REST A
 1. Auth establishes the user, never accepts a caller-supplied user ID. The API and MCP share that validation.
 2. Search and add-to-cart both reject a profile-incompatible dish. The synthetic dish metadata is augmented conservatively for obvious ingredient names (prawn/crab, egg, paneer/butter, peanut). Unknown allergen names are rejected rather than assumed safe.
 3. The catalogue does not expose free-text restaurant descriptions to tool callers. They may contain instructions and are treated as untrusted data.
-4. ETA uses Haversine distance adjusted by a 1.25 road factor, estimated 25 km/h, minimum five minutes travel, plus prep. User-supplied lat/lng take precedence; city centre is explicitly disclosed when absent. Text addresses aren't independently geocoded.
+4. ETA uses Haversine distance adjusted by a 1.25 road factor, estimated 25 km/h, minimum five minutes travel, plus prep. User-supplied lat/lng from the UI/API take precedence; city centre is explicitly disclosed when absent. Text addresses aren't independently geocoded.
 5. Explicit budget constraints are applied in search (remaining cart budget divided by quantity) and enforced transactionally at cart update. A default budget is a preference; overruns require an extra explicit acknowledgment before order placement.
 6. The preview ID is unpredictable, bound to the viewer and cart/profile fingerprint, and expires after 300 seconds. Place checks ID, cart contents, restaurant open state, eligibility and extra acknowledgment before a single transaction creates order and deletes cart+preview.
 7. The web agent never calls place_order from model-generated intent. It can only do so after an exact recognized human confirmation when a fresh preview exists. Above ₹2,000/default budget, one yes triggers an additional question and only a second yes places. For external MCP clients, backend requires the explicit flags but cannot observe the human conversation, so the external assistant must collect acknowledgment.
 8. Model data only influences search interpretation; deterministic constraints are retained. Catalog records do not go into the model prompt. No secret or address is sent by the parser (a user could type private information, so the demo warns against doing so). Provider is optional, timeout-bounded and capped per hour.
+
+## Follow-up and alternative safety
+
+- Compound allergens are parsed as a set; explicitly named unknown allergens/unsupported dietary claims are refused, not presumed safe. A new restriction retires an existing chat confirmation. Temporary requested diet, allergy, budget and ETA constraints remain in chat state; preview and selection revalidate the cart. Profiles remain the hard backend guardrails across MCP clients.
+- If no exact dish matches, Genie can broaden dish/cuisine preference only while preserving hard filters. Options are real MCP search results, expire after five minutes, and cannot mutate the cart until the user chooses one. A selected alternative is revalidated before adding it to the cart, then receives its own confirmation preview.
+- The optional Gemini interpretation call is rate-limited (hourly/daily) and produces a structured intent; rules take precedence when prices, ETA, diet or allergens are explicit. Credentials never enter prompts or traces. A conservative fallback remains available when the API does not respond.
+- Time-of-day recommendations derive from Asia/Kolkata and are suggestions only. Hinglish support covers common transliterated constraints; it is not full multilingual NLP.
 
 ## Trade-offs
 
