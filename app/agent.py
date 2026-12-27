@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Literal
 import asyncio
 import json
+import logging
 import os
 import re
 import time
@@ -30,6 +31,7 @@ ORDER_ID = re.compile(r"\bO[A-F0-9]{16}\b", re.I)
 SAFE_QUESTION = "What would you prefer: a cuisine, a dish, or a price range?"
 locks = defaultdict(asyncio.Lock)
 model_calls = []
+logger = logging.getLogger(__name__)
 
 class ChatInput(BaseModel):
     message: str = Field(min_length=1, max_length=1500)
@@ -72,16 +74,24 @@ async def gemini_intent(text, fallback):
                    "parameters":{"type":"object","properties":fields,"required":["action"]}}
     body = {"model":os.getenv("GEMINI_MODEL","gemini-helium"),
             "input":"Interpret this food-order request; return an interpret_order function call. User request: "+text,
-            "tools":[declaration], "store":False, "generation_config":{"temperature":0.1,"max_output_tokens":768,
+            "tools":[declaration], "store":False, "generation_config":{"temperature":0.1,"thinking_level":"minimal","max_output_tokens":2048,
             "tool_choice":{"allowed_tools":{"mode":"any","tools":["interpret_order"]}}}}
+    start=time.monotonic()
+    def failed(reason):
+        # Log only a fixed reason or status code, never headers, keys, or provider body.
+        elapsed=round((time.monotonic()-start)*1000)
+        logger.warning("Gemini intent fallback: %s (%d ms)",reason,elapsed)
+        return fallback,{"mode":"rules (provider unavailable)","input_tokens":0,"output_tokens":0,"cost_usd":None,"provider_status":reason,"provider_latency_ms":elapsed}
     try:
-        async with httpx.AsyncClient(timeout=12) as h:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0,connect=10.0)) as h:
             res = await h.post("https://generativelanguage.googleapis.com/v1beta/interactions",
                                headers={"x-goog-api-key":key},json=body)
             res.raise_for_status()
             data = res.json()
         steps = data.get("steps",[])
-        call = next(s for s in steps if s.get("type")=="function_call" and s.get("name")=="interpret_order")
+        call = next((s for s in steps if s.get("type")=="function_call" and s.get("name")=="interpret_order"),None)
+        if call is None:
+            return failed("incomplete_response" if data.get("status")=="incomplete" else "function_call_missing")
         args = call.get("arguments",{})
         if isinstance(args,str): args=json.loads(args)
         model = Intent.model_validate(args)
@@ -101,9 +111,18 @@ async def gemini_intent(text, fallback):
         i=int(usage.get("total_input_tokens",0)); o=int(usage.get("total_output_tokens",0))
         in_rate=os.getenv("MODEL_INPUT_USD_PER_M"); out_rate=os.getenv("MODEL_OUTPUT_USD_PER_M")
         cost=(i*float(in_rate)+o*float(out_rate))/1_000_000 if in_rate and out_rate else None
-        return model,{"mode":"gemini","input_tokens":i,"output_tokens":o,"cost_usd":cost}
-    except (httpx.HTTPError, ValueError, KeyError, StopIteration, TypeError, OverflowError):
-        return fallback,{"mode":"rules (provider unavailable)","input_tokens":0,"output_tokens":0,"cost_usd":None}
+        return model,{"mode":"gemini","input_tokens":i,"output_tokens":o,"cost_usd":cost,
+                      "provider_status":"ok","provider_latency_ms":round((time.monotonic()-start)*1000)}
+    except httpx.HTTPStatusError as exc:
+        return failed(f"http_{exc.response.status_code}")
+    except httpx.TimeoutException:
+        return failed("timeout")
+    except httpx.ConnectError:
+        return failed("connection_error")
+    except httpx.HTTPError:
+        return failed("transport_error")
+    except (ValueError, KeyError, StopIteration, TypeError, OverflowError):
+        return failed("invalid_structured_response")
 
 @asynccontextmanager
 async def remote_tools(token):
