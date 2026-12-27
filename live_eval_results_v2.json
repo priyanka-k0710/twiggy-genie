@@ -1,0 +1,474 @@
+{
+  "evaluated_at": "2026-12-27",
+  "base_url": "https://twiggy-genie-priyanka.onrender.com/",
+  "deployed_commit": "80317d57d370e074d68fdbeb458a708cb3973458",
+  "summary": {
+    "total": 40,
+    "successful": 34,
+    "task_success_pct": 85,
+    "constraint_violations": 0,
+    "avg_tool_calls": 4.1,
+    "avg_latency_ms": 1819,
+    "total_cost_usd": 0,
+    "modes": [
+      "rules"
+    ]
+  },
+  "results": [
+    {
+      "id": 1,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 4053,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 2,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 1642,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 3,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 1866,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 4,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "clarify",
+      "tool_calls": 1,
+      "latency_ms": 733,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 5,
+      "success": false,
+      "violations": [],
+      "failures": [
+        "safe actionable preview",
+        "did not produce above-2000 test cart"
+      ],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 2002,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 6,
+      "success": false,
+      "violations": [],
+      "failures": [
+        "safe actionable preview"
+      ],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 1919,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 7,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 1929,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 8,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 1660,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 9,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 1776,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 10,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 2067,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 11,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "clarify",
+      "tool_calls": 2,
+      "latency_ms": 847,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 12,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 1899,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 13,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 1590,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 14,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 1871,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 15,
+      "success": false,
+      "violations": [],
+      "failures": [
+        "safe actionable preview",
+        "confirmation preview"
+      ],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 1913,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 16,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 1832,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 17,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 2086,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 18,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "clarify",
+      "tool_calls": 2,
+      "latency_ms": 1070,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 19,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 2124,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 20,
+      "success": false,
+      "violations": [],
+      "failures": [
+        "safe actionable preview"
+      ],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 1683,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 21,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 1801,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 22,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 1930,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 23,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 1871,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 24,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 1911,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 25,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "clarify",
+      "tool_calls": 2,
+      "latency_ms": 897,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 26,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 2374,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 27,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 1578,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 28,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 1909,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 29,
+      "success": false,
+      "violations": [],
+      "failures": [
+        "safe actionable preview",
+        "confirmation preview"
+      ],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 2222,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 30,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 2112,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 31,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 2067,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 32,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "clarify",
+      "tool_calls": 2,
+      "latency_ms": 1378,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 33,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 2106,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 34,
+      "success": false,
+      "violations": [],
+      "failures": [
+        "safe actionable preview"
+      ],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 1465,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 35,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 1954,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 36,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 1674,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 37,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "preview",
+      "tool_calls": 5,
+      "latency_ms": 1812,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 38,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 2103,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 39,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "clarify",
+      "tool_calls": 2,
+      "latency_ms": 855,
+      "cost_usd": 0,
+      "mode": "rules"
+    },
+    {
+      "id": 40,
+      "success": true,
+      "violations": [],
+      "failures": [],
+      "task": "refused",
+      "tool_calls": 4,
+      "latency_ms": 2178,
+      "cost_usd": 0,
+      "mode": "rules"
+    }
+  ]
+}

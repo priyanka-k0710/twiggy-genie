@@ -23,6 +23,10 @@ For a multi-turn demonstration, create a fresh profile with budget ₹1,000, ask
 
 ### Honest evaluation comparison
 
+**Upgraded hosted verification (27 Dec):** 34/40 strict first-turn successes (85%), **zero constraint violations**, 4.10 average MCP calls, 1,819.0 ms measured mean latency, $0 external model cost in rules-only mode. On a separate recovery run, 5/6 initial unavailable-item tasks reached a safe preview after explicit alternative selection; 0 violations. All eight remote MCP tools, multi-turn guards, Hinglish and actual browser selection were verified on the deployed version.
+
+[Hosted upgrade 40-intent report](live_eval_results_v2.json) · [Hosted alternative recovery report](live_recovery_results_v2.json).
+
 The original **strict first-turn** score remains 34/40 (85%) with **zero constraint violations** in the verified local upgrade run. It does not award exact-match credit for substitute items. Five of the six previously unsuccessful tasks can now recover a safe cart preview when a user explicitly chooses an alternative; one still has no safe option under the requested budget. This separate follow-up metric does not alter the exact-match score.
 
 - [Upgrade local 40-intent results](v2_local_eval_results.json)
