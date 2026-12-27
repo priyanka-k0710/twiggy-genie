@@ -10,10 +10,11 @@ class FakeResponse:
     def raise_for_status(self):
         return None
     def json(self):
-        return {"steps":[{"type":"function_call","name":"interpret_order","arguments":{
+        return {"candidates":[{"content":{"parts":[{"functionCall":{"name":"interpret_order","args":{
             "action":"find","query":"prawn","quantity":10,"budget":9999,"eta":300,
             "diet":"nonveg","allergens":[],"min_spice":1
-        }}],"usage":{"total_input_tokens":40,"total_output_tokens":20}}
+        }}}]}}],"usageMetadata":{"promptTokenCount":40,"candidatesTokenCount":20}}
+
 
 class FakeClient:
     async def __aenter__(self):return self

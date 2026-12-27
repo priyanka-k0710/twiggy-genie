@@ -31,6 +31,7 @@ ORDER_ID = re.compile(r"\bO[A-F0-9]{16}\b", re.I)
 SAFE_QUESTION = "What would you prefer: a cuisine, a dish, or a price range?"
 locks = defaultdict(asyncio.Lock)
 model_calls = []
+provider_cooldown_until = 0.0
 logger = logging.getLogger(__name__)
 
 class ChatInput(BaseModel):
@@ -49,11 +50,14 @@ def save_state(uid, state):
 
 async def gemini_intent(text, fallback):
     """Optional real provider function call. Credentials never enter prompts or tool traces."""
+    global provider_cooldown_until
     key = os.getenv("GEMINI_API_KEY")
     if not key:
         return fallback, {"mode":"rules", "input_tokens":0,"output_tokens":0,"cost_usd":0}
     # Prevent unlimited public-demo API spend; fallback is always available.
     now = time.time()
+    if now < provider_cooldown_until:
+        return fallback,{"mode":"rules (provider cooldown)","input_tokens":0,"output_tokens":0,"cost_usd":None,"provider_status":"cooldown"}
     model_calls[:] = [t for t in model_calls if t > now - 86400]
     if (len(model_calls) >= int(os.getenv("MODEL_DAILY_LIMIT","180")) or
             sum(t > now-3600 for t in model_calls) >= int(os.getenv("MODEL_HOURLY_LIMIT","60"))):
@@ -70,30 +74,40 @@ async def gemini_intent(text, fallback):
         "diet":{"type":"string","enum":["veg","jain","eggetarian","nonveg"]},
         "allergens":{"type":"array","items":{"type":"string"}},
     }
-    declaration = {"type":"function","name":"interpret_order","description":"Extract only explicit food ordering constraints. Do not place orders or fabricate constraints. If no concrete preference, clarify.",
-                   "parameters":{"type":"object","properties":fields,"required":["action"]}}
-    body = {"model":os.getenv("GEMINI_MODEL","gemini-helium"),
-            "input":"Interpret this food-order request; return an interpret_order function call. User request: "+text,
-            "tools":[declaration], "store":False, "generation_config":{"temperature":0.1,"thinking_level":"minimal","max_output_tokens":2048,
-            "tool_choice":{"allowed_tools":{"mode":"any","tools":["interpret_order"]}}}}
+    # Standard GenerateContent API with forced structured function calling.
+    # Flash-Lite is a documented free-tier, low-latency Gemini model.
+    model_name=os.getenv("GEMINI_MODEL","gemini-3.5-flash-lite")
+    declaration={"name":"interpret_order","description":"Extract only explicit food-order constraints. Never place orders or invent requirements. Clarify when ambiguous.",
+                 "parameters":{"type":"OBJECT","properties":fields,"required":["action"]}}
+    for field in fields.values():
+        field["type"]=field["type"].upper()
+        if "items" in field:field["items"]["type"]=field["items"]["type"].upper()
+    body={"contents":[{"role":"user","parts":[{"text":text}]}],
+          "systemInstruction":{"parts":[{"text":"Interpret the user food request into the interpret_order function. Only extract stated constraints. A vague request should clarify."}]},
+          "tools":[{"functionDeclarations":[declaration]}],
+          "toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["interpret_order"]}},
+          "generationConfig":{"temperature":0.1,"maxOutputTokens":1024,"thinkingConfig":{"thinkingLevel":"MINIMAL"}}}
     start=time.monotonic()
     def failed(reason):
-        # Log only a fixed reason or status code, never headers, keys, or provider body.
+        global provider_cooldown_until
         elapsed=round((time.monotonic()-start)*1000)
+        if reason in {"timeout","connection_error","transport_error","http_429","http_503","http_401","http_403"}:
+            provider_cooldown_until=time.time()+60
         logger.warning("Gemini intent fallback: %s (%d ms)",reason,elapsed)
         return fallback,{"mode":"rules (provider unavailable)","input_tokens":0,"output_tokens":0,"cost_usd":None,"provider_status":reason,"provider_latency_ms":elapsed}
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0,connect=10.0)) as h:
-            res = await h.post("https://generativelanguage.googleapis.com/v1beta/interactions",
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0,connect=8.0)) as h:
+            res = await h.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
                                headers={"x-goog-api-key":key},json=body)
             res.raise_for_status()
             data = res.json()
-        steps = data.get("steps",[])
-        call = next((s for s in steps if s.get("type")=="function_call" and s.get("name")=="interpret_order"),None)
-        if call is None:
-            return failed("incomplete_response" if data.get("status")=="incomplete" else "function_call_missing")
-        args = call.get("arguments",{})
-        if isinstance(args,str): args=json.loads(args)
+        candidates=data.get("candidates",[])
+        parts=[p for candidate in candidates for p in candidate.get("content",{}).get("parts",[])]
+        call=next((p["functionCall"] for p in parts if p.get("functionCall",{}).get("name")=="interpret_order"),None)
+        if not call:
+            return failed("function_call_missing")
+        args=call.get("args",{})
+        if isinstance(args,str):args=json.loads(args)
         model = Intent.model_validate(args)
         # Rules-derived hard constraints cannot be loosened by model output.
         if fallback.action=="find": model.action="find"
@@ -107,8 +121,8 @@ async def gemini_intent(text, fallback):
         if fallback.max_spice: model.max_spice=fallback.max_spice
         if fallback.quantity != 1: model.quantity=fallback.quantity
         model.allergens=sorted(set(fallback.allergens)|{normalize_allergen(x) for x in model.allergens})
-        usage=data.get("usage",{})
-        i=int(usage.get("total_input_tokens",0)); o=int(usage.get("total_output_tokens",0))
+        usage=data.get("usageMetadata",{})
+        i=int(usage.get("promptTokenCount",0)); o=int(usage.get("candidatesTokenCount",0))+int(usage.get("thoughtsTokenCount",0))
         in_rate=os.getenv("MODEL_INPUT_USD_PER_M"); out_rate=os.getenv("MODEL_OUTPUT_USD_PER_M")
         cost=(i*float(in_rate)+o*float(out_rate))/1_000_000 if in_rate and out_rate else None
         return model,{"mode":"gemini","input_tokens":i,"output_tokens":o,"cost_usd":cost,
@@ -387,7 +401,7 @@ async def handle_turn(uid,token,text,emit):
                     intent=parse(text)
                     vague = intent.action=="clarify" and bool(re.fullmatch(r"(?:something nice|something good|anything|whatever|surprise me|food|order food)",value))
                     if os.getenv("GEMINI_API_KEY") and not intent.unsupported and not vague:
-                        await emit({"type":"tool","name":"gemini.interpret_order","args":{"model":os.getenv("GEMINI_MODEL","gemini-helium")},"status":"running"})
+                        await emit({"type":"tool","name":"gemini.interpret_order","args":{"model":os.getenv("GEMINI_MODEL","gemini-3.5-flash-lite")},"status":"running"})
                         intent,metrics=await gemini_intent(text,intent)
                         await emit({"type":"tool","name":"gemini.interpret_order","args":{},"status":"complete" if metrics["mode"]=="gemini" else "error"})
                     meal_hint=meal_suggestion(text)

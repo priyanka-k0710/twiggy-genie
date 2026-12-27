@@ -68,7 +68,7 @@ def health():
 def capabilities():
     import os
     return {"provider_configured":bool(os.getenv("GEMINI_API_KEY")),
-            "model":os.getenv("GEMINI_MODEL","gemini-helium") if os.getenv("GEMINI_API_KEY") else None,
+            "model":os.getenv("GEMINI_MODEL","gemini-3.5-flash-lite") if os.getenv("GEMINI_API_KEY") else None,
             "simulation":True,"dataset_restaurants":120,"dataset_dishes":3000}
 
 @app.post("/api/eval/token")
